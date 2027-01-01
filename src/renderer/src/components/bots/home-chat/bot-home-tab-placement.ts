@@ -263,6 +263,13 @@ function createBotHomeTabPlacer(store: StoreApi<AppState>) {
     }
   }
   return {
+    selectionChanged: (state: AppState, previous: AppState): void => {
+      for (const [worktreeId, move] of pending) {
+        if (move.thenShow && switchedAwayFromTab(state, previous, worktreeId)) {
+          move.thenShow = false
+        }
+      }
+    },
     place: (scope: PlacementScope = null): void => {
       if (running || stopped) {
         return
@@ -284,6 +291,20 @@ function createBotHomeTabPlacer(store: StoreApi<AppState>) {
       pending.clear()
     }
   }
+}
+
+/** Closing the duplicate and moving Home can both change selection. A switch away from a tab
+ *  still in its split is a newer choice, even if the destination already showed that chat. */
+function switchedAwayFromTab(state: AppState, previous: AppState, worktreeId: string): boolean {
+  const groupId = previous.activeGroupIdByWorktree[worktreeId]
+  const selected = previous.groupsByWorktree[worktreeId]?.find((g) => g.id === groupId)?.activeTabId
+  const group = state.groupsByWorktree[worktreeId]?.find((g) => g.id === groupId)
+  return Boolean(
+    selected &&
+    group &&
+    (state.activeGroupIdByWorktree[worktreeId] !== groupId || group.activeTabId !== selected) &&
+    group.tabOrder.includes(selected)
+  )
 }
 
 function layoutChanged(state: AppState, previous: AppState, worktreeId: string): boolean {
@@ -313,8 +334,14 @@ function placementInputsChanged(state: AppState, previous: AppState): boolean {
 
 /** Puts Home back after any change to tabs, groups or splits, whatever made it: drags, closes, restores, opens. */
 export function installBotHomeTabPlacement(store: StoreApi<AppState> = useAppStore): () => void {
-  const { place, stop } = createBotHomeTabPlacer(store)
+  const { place, selectionChanged, stop } = createBotHomeTabPlacer(store)
   const stopStore = store.subscribe((state, previous) => {
+    if (
+      state.activeGroupIdByWorktree !== previous.activeGroupIdByWorktree ||
+      state.groupsByWorktree !== previous.groupsByWorktree
+    ) {
+      selectionChanged(state, previous)
+    }
     if (placementInputsChanged(state, previous)) {
       place()
     } else if (

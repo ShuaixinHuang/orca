@@ -74,7 +74,7 @@ it('syncs cross-group Home moves with main so background frames keep Home active
   expect(activeTab()).toBe('home')
 })
 
-it('shows Home in its new group after closing a focused duplicate that shared its old one', async () => {
+async function restoreFocusedDuplicate() {
   const worktreeId = folderWorkspaceKey('ws1')
   const chat = (id: string, entityId: string, groupId: string) =>
     makeStructuredChatTab({ id, entityId, worktreeId, groupId, executionHostId: 'local' })
@@ -83,13 +83,14 @@ it('shows Home in its new group after closing a focused duplicate that shared it
     unifiedTabsByWorktree: {
       [worktreeId]: [
         chat('sub', 'sub', 'top'),
+        chat('other', 'other', 'top'),
         { ...chat('home', 'home', 'below'), isPinned: true },
         chat('home-copy', 'home', 'below')
       ]
     },
     groupsByWorktree: {
       [worktreeId]: [
-        makeTabGroup({ id: 'top', worktreeId, tabOrder: ['sub'], activeTabId: 'sub' }),
+        makeTabGroup({ id: 'top', worktreeId, tabOrder: ['sub', 'other'], activeTabId: 'sub' }),
         makeTabGroup({
           id: 'below',
           worktreeId,
@@ -110,8 +111,22 @@ it('shows Home in its new group after closing a focused duplicate that shared it
   })
   const drawn = await drawTabsFromMain(useAppStore)
   cleanups.push(() => drawn.close(), installBotHomeTabPlacement(useAppStore))
+  return { drawn, worktreeId }
+}
+
+it('shows Home in its new group after closing a focused duplicate that shared its old one', async () => {
+  const { drawn, worktreeId } = await restoreFocusedDuplicate()
   await drawn.settle()
   expect(useAppStore.getState().groupsByWorktree[worktreeId]).toMatchObject([
-    { id: 'top', tabOrder: ['home', 'sub'], activeTabId: 'home' }
+    { id: 'top', tabOrder: ['home', 'sub', 'other'], activeTabId: 'home' }
+  ])
+})
+
+it('keeps a side chat selected while a restored duplicate Home is moving between groups', async () => {
+  const { drawn, worktreeId } = await restoreFocusedDuplicate()
+  useAppStore.getState().activateTab('other', { worktreeId })
+  await drawn.settle()
+  expect(useAppStore.getState().groupsByWorktree[worktreeId]).toMatchObject([
+    { id: 'top', tabOrder: ['home', 'sub', 'other'], activeTabId: 'other' }
   ])
 })
